@@ -1,0 +1,71 @@
+services:
+  discovery:
+    build: ./scraper
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      - GOOGLE_CSE_API_KEY=${GOOGLE_CSE_API_KEY:-}
+      - GOOGLE_CSE_ID=${GOOGLE_CSE_ID:-}
+    volumes:
+      - ./data:/data
+    restart: unless-stopped
+
+  n8n:
+    image: n8nio/n8n:latest
+    ports:
+      - "5678:5678"
+    env_file:
+      - .env
+    environment:
+      # --- n8n Core Settings ---
+      - N8N_HOST=localhost
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=http
+      - WEBHOOK_URL=http://localhost:5678/
+      - GENERIC_TIMEZONE=UTC
+
+      # --- CRITICAL: Allow $env access in workflow expressions ---
+      - N8N_BLOCK_ENV_ACCESS_IN_NODE=false
+
+      # --- AI Provider API Keys ---
+      - GROQ_API_KEY=${GROQ_API_KEY:-}
+      - MISTRAL_API_KEY=${MISTRAL_API_KEY:-}
+      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+
+      # --- AI Model Selection ---
+      - GROQ_MODEL=${GROQ_MODEL:-llama-3.3-70b-versatile}
+      - MISTRAL_MODEL=${MISTRAL_MODEL:-mistral-small-latest}
+      - OPENROUTER_MODEL=${OPENROUTER_MODEL:-meta-llama/llama-3.3-70b-instruct:free}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-2.5-flash}
+
+      # --- Personal Info ---
+      - MY_EMAIL=${MY_EMAIL:-}
+      - MY_LINKEDIN=${MY_LINKEDIN:-}
+
+      # --- File Paths ---
+      - RESUME_PATH=${RESUME_PATH:-/data/resume.pdf}
+
+      # --- Google Sheets ---
+      - SPREADSHEET_ID=${SPREADSHEET_ID:-}
+      - SPREADSHEET_URL=${SPREADSHEET_URL:-}
+      - SHEET_JOBS=${SHEET_JOBS:-Jobs}
+      - SHEET_HR_RESULTS=${SHEET_HR_RESULTS:-HR Results}
+      - SHEET_LINKEDIN_DRAFTS=${SHEET_LINKEDIN_DRAFTS:-LinkedIn Drafts}
+
+      # --- Discovery API ---
+      - DISCOVERY_URL=${DISCOVERY_URL:-http://discovery:8000/api/v1/discover}
+      - DISCOVERY_HR_LIMIT=${DISCOVERY_HR_LIMIT:-5}
+      - DISCOVERY_ENG_LIMIT=${DISCOVERY_ENG_LIMIT:-5}
+      - DISCOVERY_ENG_SEARCH_TERM=${DISCOVERY_ENG_SEARCH_TERM:-software engineer}
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./data/resume.pdf:/data/resume.pdf:ro
+    depends_on:
+      - discovery
+    restart: unless-stopped
+
+volumes:
+  n8n_data:

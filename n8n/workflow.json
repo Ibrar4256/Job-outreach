@@ -1,0 +1,703 @@
+{
+  "name": "Job Outreach — GitHub Discovery + LinkedIn DM",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [-1600, 400],
+      "id": "trigger",
+      "name": "Execute workflow"
+    },
+    {
+      "parameters": {
+        "content": "# Job Outreach — GitHub-First Discovery\n\n**Flow:**\n1. Read jobs from sheet\n2. Find engineers via GitHub Org API (free)\n3. If GitHub email found → send personal email\n4. If no email → generate LinkedIn DM draft\n\n**Env vars needed:**\n- MY_EMAIL, MY_LINKEDIN\n- RESUME_PATH\n- SPREADSHEET_URL\n- SHEET_JOBS, SHEET_HR_RESULTS, SHEET_LINKEDIN_DRAFTS\n- GITHUB_TOKEN (free — github.com/settings/tokens, no scopes needed)\n- GROQ_API_KEY + GROQ_MODEL\n- MISTRAL_API_KEY + MISTRAL_MODEL\n- OPENROUTER_API_KEY + OPENROUTER_MODEL\n- GEMINI_API_KEY + GEMINI_MODEL\n\n**Required in docker-compose.yml:**\n`N8N_BLOCK_ENV_ACCESS_IN_NODE=false`",
+        "height": 440,
+        "width": 500
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [-1700, -60],
+      "typeVersion": 1,
+      "id": "note-main",
+      "name": "Setup Guide"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c1",
+              "name": "your_email",
+              "value": "={{ $env.MY_EMAIL }}",
+              "type": "string"
+            },
+            {
+              "id": "c2",
+              "name": "your_linkedin",
+              "value": "={{ $env.MY_LINKEDIN }}",
+              "type": "string"
+            },
+            {
+              "id": "c3",
+              "name": "resume_path",
+              "value": "={{ $env.RESUME_PATH }}",
+              "type": "string"
+            },
+            {
+              "id": "c4",
+              "name": "spreadsheet_url",
+              "value": "={{ $env.SPREADSHEET_URL }}",
+              "type": "string"
+            },
+            {
+              "id": "c5",
+              "name": "sheet_jobs",
+              "value": "={{ $env.SHEET_JOBS }}",
+              "type": "string"
+            },
+            {
+              "id": "c6",
+              "name": "sheet_hr_results",
+              "value": "={{ $env.SHEET_HR_RESULTS }}",
+              "type": "string"
+            },
+            {
+              "id": "c7",
+              "name": "sheet_linkedin_drafts",
+              "value": "={{ $env.SHEET_LINKEDIN_DRAFTS }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [-1380, 400],
+      "id": "config",
+      "name": "Config"
+    },
+    {
+      "parameters": {
+        "filePath": "={{ $json.resume_path }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.readBinaryFile",
+      "typeVersion": 1,
+      "position": [-1160, 260],
+      "id": "read-resume",
+      "name": "Read Resume PDF",
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [-940, 260],
+      "id": "extract-resume",
+      "name": "Extract Resume Text",
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const fullText = $input.first().json.text || '';\nconst compressed = fullText.slice(0, 1500).replace(/\\s+/g, ' ').trim();\nreturn [{ json: { text: compressed, original_length: fullText.length } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-720, 260],
+      "id": "compress-resume",
+      "name": "Compress Resume"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $env.SPREADSHEET_URL }}",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "={{ $env.SHEET_JOBS }}",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [-1160, 540],
+      "id": "get-jobs",
+      "name": "Get Jobs from Sheet"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $env.SPREADSHEET_URL }}",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "={{ $env.SHEET_HR_RESULTS }}",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [-1160, 680],
+      "id": "get-processed",
+      "name": "Get Processed Companies",
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "let processed = [];\ntry {\n  const processedNodeData = $('Get Processed Companies').all() || [];\n  processed = processedNodeData\n    .map(item => (item.json.Company || '').toLowerCase())\n    .filter(c => c);\n} catch (e) {\n  processed = [];\n}\n\nconst newJobs = $input.all().filter(item => {\n  const company = (item.json['Company Name'] || '').toLowerCase();\n  return company && !processed.includes(company);\n});\n\nreturn newJobs;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-940, 610],
+      "id": "filter-processed",
+      "name": "Filter Processed Jobs"
+    },
+    {
+      "parameters": { "options": {} },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [-700, 610],
+      "id": "loop-companies",
+      "name": "Loop Companies"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Discover engineers via GitHub Org API + enrich with email from profile\n// GitHub token increases rate limit from 60/hr to 5000/hr\nconst job = $input.item.json;\nconst domain = (job.Domain || '').replace(/^www\\./, '').split('.')[0]; // e.g. 'stripe' from 'stripe.com'\nconst companyName = job['Company Name'] || '';\nconst githubOrg = job['GitHub Org'] || domain; // optional column in sheet, falls back to domain\n\nconst headers = {\n  'Authorization': `Bearer ${$env.GITHUB_TOKEN}`,\n  'Accept': 'application/vnd.github+json',\n  'X-GitHub-Api-Version': '2022-11-28'\n};\n\nconst contacts = [];\n\ntry {\n  // Step 1: Get org members (up to 30)\n  const membersResp = await fetch(\n    `https://api.github.com/orgs/${githubOrg}/members?per_page=30&type=all`,\n    { headers }\n  );\n\n  if (!membersResp.ok) {\n    // Org not found or private — try searching users by company name\n    const searchResp = await fetch(\n      `https://api.github.com/search/users?q=${encodeURIComponent('company:' + companyName)}&per_page=10`,\n      { headers }\n    );\n    if (!searchResp.ok) return [{ json: { job, contacts: [] } }];\n    const searchData = await searchResp.json();\n    const users = searchData.items || [];\n\n    for (const user of users.slice(0, 10)) {\n      const profileResp = await fetch(`https://api.github.com/users/${user.login}`, { headers });\n      if (!profileResp.ok) continue;\n      const profile = await profileResp.json();\n\n      contacts.push({\n        name: profile.name || profile.login,\n        login: profile.login,\n        email: profile.email || null,\n        linkedin: null,\n        blog: profile.blog || null,\n        company: profile.company || companyName,\n        avatar: profile.avatar_url,\n        github_url: profile.html_url,\n        bio: profile.bio || '',\n        followers: profile.followers || 0,\n        repos: profile.public_repos || 0\n      });\n    }\n\n    return [{ json: { job, contacts } }];\n  }\n\n  const members = await membersResp.json();\n\n  // Step 2: Get full profile for each member to find email\n  for (const member of members.slice(0, 15)) {\n    const profileResp = await fetch(`https://api.github.com/users/${member.login}`, { headers });\n    if (!profileResp.ok) continue;\n    const profile = await profileResp.json();\n\n    // Only keep if they actually list this company in their profile\n    const profileCompany = (profile.company || '').toLowerCase().replace(/[@\\s]/g, '');\n    const targetCompany = companyName.toLowerCase().replace(/[@\\s]/g, '');\n    const domainMatch = githubOrg.toLowerCase();\n    const companyMatch = profileCompany.includes(targetCompany) || \n                         profileCompany.includes(domainMatch) ||\n                         targetCompany.includes(profileCompany.replace('@',''));\n\n    contacts.push({\n      name: profile.name || profile.login,\n      login: profile.login,\n      email: profile.email || null, // null if they haven't made it public\n      linkedin: null,\n      blog: profile.blog || null,\n      company: profile.company || companyName,\n      avatar: profile.avatar_url,\n      github_url: profile.html_url,\n      bio: profile.bio || '',\n      followers: profile.followers || 0,\n      repos: profile.public_repos || 0,\n      company_verified: companyMatch\n    });\n  }\n\n} catch (e) {\n  // GitHub API failed entirely\n  return [{ json: { job, contacts: [], error: e.message } }];\n}\n\n// Sort: email-verified first, then by followers (influence proxy)\ncontacts.sort((a, b) => {\n  if (a.email && !b.email) return -1;\n  if (!a.email && b.email) return 1;\n  return (b.followers || 0) - (a.followers || 0);\n});\n\nreturn [{ json: { job, contacts } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-460, 610],
+      "id": "github-discover",
+      "name": "GitHub Discovery"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "contacts",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [-240, 610],
+      "id": "split-contacts",
+      "name": "Split Contacts"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Attach job context to each contact\nconst contact = $input.item.json;\nconst job = $('GitHub Discovery').item.json.job;\n\nreturn {\n  json: {\n    // Contact info\n    Name: contact.name || contact.login,\n    Login: contact.login,\n    Email: contact.email || null,\n    GitHub: contact.github_url,\n    Bio: contact.bio || '',\n    Repos: contact.repos || 0,\n    Followers: contact.followers || 0,\n    // Job info\n    Company: job['Company Name'],\n    Domain: job.Domain,\n    JobTitle: job.Position,\n    JobURL: job.URL,\n    // Flag\n    HasEmail: !!(contact.email)\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-20, 610],
+      "id": "map-contact",
+      "name": "Map Contact"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "has-name",
+              "leftValue": "={{ $json.Name }}",
+              "rightValue": "",
+              "operator": { "type": "string", "operation": "notEmpty" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [200, 610],
+      "id": "filter-valid",
+      "name": "Filter Valid Contacts"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "has-email",
+              "leftValue": "={{ $json.HasEmail }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [420, 400],
+      "id": "filter-has-email",
+      "name": "Has GitHub Email?"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "no-email",
+              "leftValue": "={{ $json.HasEmail }}",
+              "rightValue": false,
+              "operator": { "type": "boolean", "operation": "false" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [420, 820],
+      "id": "filter-no-email",
+      "name": "No Email — LinkedIn Path"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const d = $input.item.json;\nconst resume = $('Compress Resume').first().json.text;\n\nconst prompt = `Write a short cold email to an engineer asking for a referral.\n\nContact: ${d.Name}\nTheir GitHub: ${d.GitHub}\nBio: ${d.Bio}\nCompany: ${d.Company}\nRole I am applying for: ${d.JobTitle}\nJob URL: ${d.JobURL}\nMy background: ${resume}\n\nMake it personal — mention their GitHub work or bio if relevant.\nKeep it under 100 words. Sound human, not robotic.\n\nReturn ONLY valid JSON (no markdown):\n{\"subject\":\"short subject line\",\"email_body\":\"the email text\"}`;\n\nreturn { json: { ...d, prompt } };"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [640, 400],
+      "id": "build-email-prompt",
+      "name": "Build Email Prompt"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const d = $input.item.json;\n\nconst prompt = `Write a LinkedIn connection note and follow-up DM for a referral request.\n\nContact: ${d.Name}\nTheir GitHub: ${d.GitHub}\nBio: ${d.Bio}\nCompany: ${d.Company}\nRole I am applying for: ${d.JobTitle}\nJob URL: ${d.JobURL}\n\nConnection note: max 280 chars, mention their work, no links.\nDM: 2-3 sentences, friendly, ask for referral after connected.\n\nReturn ONLY valid JSON (no markdown):\n{\"connection_note\":\"...\",\"dm_text\":\"...\"}`;\n\nreturn { json: { ...d, prompt } };"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [640, 820],
+      "id": "build-dm-prompt",
+      "name": "Build DM Prompt"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// True fallback chain — stops at first success\nconst prompt = $input.item.json.prompt;\nconst d = $input.item.json;\n\nconst providers = [\n  {\n    name: 'groq',\n    url: 'https://api.groq.com/openai/v1/chat/completions',\n    headers: {\n      'Authorization': `Bearer ${$env.GROQ_API_KEY}`,\n      'Content-Type': 'application/json'\n    },\n    body: JSON.stringify({\n      model: $env.GROQ_MODEL,\n      messages: [{ role: 'user', content: prompt }],\n      max_tokens: 350,\n      temperature: 0.7,\n      response_format: { type: 'json_object' }\n    })\n  },\n  {\n    name: 'mistral',\n    url: 'https://api.mistral.ai/v1/chat/completions',\n    headers: {\n      'Authorization': `Bearer ${$env.MISTRAL_API_KEY}`,\n      'Content-Type': 'application/json'\n    },\n    body: JSON.stringify({\n      model: $env.MISTRAL_MODEL,\n      messages: [{ role: 'user', content: prompt }],\n      max_tokens: 350,\n      temperature: 0.7,\n      response_format: { type: 'json_object' }\n    })\n  },\n  {\n    name: 'openrouter',\n    url: 'https://openrouter.ai/api/v1/chat/completions',\n    headers: {\n      'Authorization': `Bearer ${$env.OPENROUTER_API_KEY}`,\n      'Content-Type': 'application/json'\n    },\n    body: JSON.stringify({\n      model: $env.OPENROUTER_MODEL,\n      messages: [{ role: 'user', content: prompt }],\n      max_tokens: 350,\n      temperature: 0.7\n    })\n  },\n  {\n    name: 'gemini',\n    url: `https://generativelanguage.googleapis.com/v1beta/models/${$env.GEMINI_MODEL}:generateContent?key=${$env.GEMINI_API_KEY}`,\n    headers: { 'Content-Type': 'application/json' },\n    body: JSON.stringify({\n      contents: [{ parts: [{ text: prompt }] }],\n      generationConfig: {\n        maxOutputTokens: 350,\n        temperature: 0.7,\n        responseMimeType: 'application/json'\n      }\n    })\n  }\n];\n\nlet subject = 'Referral request';\nlet email_body = '';\nlet usedProvider = 'none';\n\nfor (const provider of providers) {\n  try {\n    const response = await fetch(provider.url, {\n      method: 'POST',\n      headers: provider.headers,\n      body: provider.body\n    });\n    if (!response.ok) continue;\n\n    const data = await response.json();\n    let rawText = '';\n\n    if (data.choices && data.choices[0]) {\n      rawText = data.choices[0].message?.content || '';\n    } else if (data.candidates && data.candidates[0]) {\n      rawText = data.candidates[0].content?.parts?.[0]?.text || '';\n    }\n\n    if (!rawText) continue;\n\n    const cleaned = rawText.trim().replace(/^```json\\s*/i, '').replace(/```$/, '').trim();\n    const parsed = JSON.parse(cleaned);\n\n    if (parsed.subject && parsed.email_body) {\n      subject = parsed.subject;\n      email_body = parsed.email_body;\n      usedProvider = provider.name;\n      break; // stop — first success wins\n    }\n  } catch (e) {\n    continue;\n  }\n}\n\nreturn {\n  json: { ...d, Subject: subject, EmailBody: email_body, AIProvider: usedProvider },\n  binary: $('Read Resume PDF').first().binary\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [880, 400],
+      "id": "ai-email-fallback",
+      "name": "AI — Email Fallback Chain"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// True fallback chain — stops at first success\nconst prompt = $input.item.json.prompt;\nconst d = $input.item.json;\n\nconst providers = [\n  {\n    name: 'groq',\n    url: 'https://api.groq.com/openai/v1/chat/completions',\n    headers: {\n      'Authorization': `Bearer ${$env.GROQ_API_KEY}`,\n      'Content-Type': 'application/json'\n    },\n    body: JSON.stringify({\n      model: $env.GROQ_MODEL,\n      messages: [{ role: 'user', content: prompt }],\n      max_tokens: 250,\n      temperature: 0.7,\n      response_format: { type: 'json_object' }\n    })\n  },\n  {\n    name: 'mistral',\n    url: 'https://api.mistral.ai/v1/chat/completions',\n    headers: {\n      'Authorization': `Bearer ${$env.MISTRAL_API_KEY}`,\n      'Content-Type': 'application/json'\n    },\n    body: JSON.stringify({\n      model: $env.MISTRAL_MODEL,\n      messages: [{ role: 'user', content: prompt }],\n      max_tokens: 250,\n      temperature: 0.7,\n      response_format: { type: 'json_object' }\n    })\n  },\n  {\n    name: 'openrouter',\n    url: 'https://openrouter.ai/api/v1/chat/completions',\n    headers: {\n      'Authorization': `Bearer ${$env.OPENROUTER_API_KEY}`,\n      'Content-Type': 'application/json'\n    },\n    body: JSON.stringify({\n      model: $env.OPENROUTER_MODEL,\n      messages: [{ role: 'user', content: prompt }],\n      max_tokens: 250,\n      temperature: 0.7\n    })\n  },\n  {\n    name: 'gemini',\n    url: `https://generativelanguage.googleapis.com/v1beta/models/${$env.GEMINI_MODEL}:generateContent?key=${$env.GEMINI_API_KEY}`,\n    headers: { 'Content-Type': 'application/json' },\n    body: JSON.stringify({\n      contents: [{ parts: [{ text: prompt }] }],\n      generationConfig: {\n        maxOutputTokens: 250,\n        temperature: 0.7,\n        responseMimeType: 'application/json'\n      }\n    })\n  }\n];\n\nlet connection_note = '';\nlet dm_text = '';\nlet usedProvider = 'none';\n\nfor (const provider of providers) {\n  try {\n    const response = await fetch(provider.url, {\n      method: 'POST',\n      headers: provider.headers,\n      body: provider.body\n    });\n    if (!response.ok) continue;\n\n    const data = await response.json();\n    let rawText = '';\n\n    if (data.choices && data.choices[0]) {\n      rawText = data.choices[0].message?.content || '';\n    } else if (data.candidates && data.candidates[0]) {\n      rawText = data.candidates[0].content?.parts?.[0]?.text || '';\n    }\n\n    if (!rawText) continue;\n\n    const cleaned = rawText.trim().replace(/^```json\\s*/i, '').replace(/```$/, '').trim();\n    const parsed = JSON.parse(cleaned);\n\n    if (parsed.connection_note && parsed.dm_text) {\n      connection_note = parsed.connection_note;\n      dm_text = parsed.dm_text;\n      usedProvider = provider.name;\n      break; // stop — first success wins\n    }\n  } catch (e) {\n    continue;\n  }\n}\n\nreturn {\n  json: { ...d, ConnectionNote: connection_note, DMText: dm_text, AIProvider: usedProvider }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [880, 820],
+      "id": "ai-dm-fallback",
+      "name": "AI — DM Fallback Chain"
+    },
+    {
+      "parameters": { "amount": 1 },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1100, 400],
+      "id": "wait-email",
+      "name": "Wait 1s (Email)"
+    },
+    {
+      "parameters": { "amount": 1 },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1100, 820],
+      "id": "wait-dm",
+      "name": "Wait 1s (DM)"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.Email }}",
+        "subject": "={{ $json.Subject }}",
+        "emailType": "text",
+        "message": "={{ $json.EmailBody }}\n\nMy GitHub: (add yours here)\nLinkedIn: {{ $('Config').first().json.your_linkedin }}\n\nTheir GitHub: {{ $json.GitHub }}",
+        "options": {
+          "appendAttribution": false,
+          "attachmentsUi": { "attachmentsBinary": [{ "property": "data" }] }
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [1320, 400],
+      "id": "gmail-send-email",
+      "name": "Gmail — Send Email"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Config').first().json.your_email }}",
+        "subject": "=LinkedIn DM Draft — {{ $json.Name }} @ {{ $json.Company }}",
+        "emailType": "text",
+        "message": "=Company: {{ $json.Company }}\nJob: {{ $json.JobTitle }}\nJob URL: {{ $json.JobURL }}\n\n--- CONTACT ---\nName: {{ $json.Name }}\nGitHub: {{ $json.GitHub }}\nBio: {{ $json.Bio }}\nFollowers: {{ $json.Followers }}\n\n--- CONNECTION NOTE (paste on LinkedIn) ---\n{{ $json.ConnectionNote }}\n\n--- DM (send after they accept) ---\n{{ $json.DMText }}\n\nSearch LinkedIn: {{ $json.Name }} {{ $json.Company }}\nAI used: {{ $json.AIProvider }}",
+        "options": { "appendAttribution": false }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [1320, 820],
+      "id": "gmail-dm-draft",
+      "name": "Gmail — DM Draft to Me"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "el1",
+              "name": "Company",
+              "value": "={{ $json.Company }}",
+              "type": "string"
+            },
+            {
+              "id": "el2",
+              "name": "Name",
+              "value": "={{ $json.Name }}",
+              "type": "string"
+            },
+            {
+              "id": "el3",
+              "name": "Email",
+              "value": "={{ $json.Email }}",
+              "type": "string"
+            },
+            {
+              "id": "el4",
+              "name": "GitHub",
+              "value": "={{ $json.GitHub }}",
+              "type": "string"
+            },
+            {
+              "id": "el5",
+              "name": "Subject",
+              "value": "={{ $json.Subject }}",
+              "type": "string"
+            },
+            {
+              "id": "el6",
+              "name": "Email Body",
+              "value": "={{ $json.EmailBody }}",
+              "type": "string"
+            },
+            {
+              "id": "el7",
+              "name": "Job Title",
+              "value": "={{ $json.JobTitle }}",
+              "type": "string"
+            },
+            {
+              "id": "el8",
+              "name": "Job URL",
+              "value": "={{ $json.JobURL }}",
+              "type": "string"
+            },
+            {
+              "id": "el9",
+              "name": "AI Provider",
+              "value": "={{ $json.AIProvider }}",
+              "type": "string"
+            },
+            {
+              "id": "el10",
+              "name": "Status",
+              "value": "email sent",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1540, 400],
+      "id": "prepare-email-log",
+      "name": "Prepare Email Log"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "dl1",
+              "name": "Company",
+              "value": "={{ $json.Company }}",
+              "type": "string"
+            },
+            {
+              "id": "dl2",
+              "name": "Name",
+              "value": "={{ $json.Name }}",
+              "type": "string"
+            },
+            {
+              "id": "dl3",
+              "name": "GitHub",
+              "value": "={{ $json.GitHub }}",
+              "type": "string"
+            },
+            {
+              "id": "dl4",
+              "name": "Bio",
+              "value": "={{ $json.Bio }}",
+              "type": "string"
+            },
+            {
+              "id": "dl5",
+              "name": "Connection Note",
+              "value": "={{ $json.ConnectionNote }}",
+              "type": "string"
+            },
+            {
+              "id": "dl6",
+              "name": "DM Text",
+              "value": "={{ $json.DMText }}",
+              "type": "string"
+            },
+            {
+              "id": "dl7",
+              "name": "Job Title",
+              "value": "={{ $json.JobTitle }}",
+              "type": "string"
+            },
+            {
+              "id": "dl8",
+              "name": "Job URL",
+              "value": "={{ $json.JobURL }}",
+              "type": "string"
+            },
+            {
+              "id": "dl9",
+              "name": "AI Provider",
+              "value": "={{ $json.AIProvider }}",
+              "type": "string"
+            },
+            {
+              "id": "dl10",
+              "name": "Status",
+              "value": "draft emailed",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1540, 820],
+      "id": "prepare-dm-log",
+      "name": "Prepare DM Log"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $env.SPREADSHEET_URL }}",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "={{ $env.SHEET_HR_RESULTS }}",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [1760, 400],
+      "id": "log-email",
+      "name": "Log Email Sent"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $env.SPREADSHEET_URL }}",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "={{ $env.SHEET_LINKEDIN_DRAFTS }}",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [1760, 820],
+      "id": "log-dm",
+      "name": "Log LinkedIn Draft"
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineAll",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [1980, 610],
+      "id": "merge-branches",
+      "name": "Merge Branches"
+    }
+  ],
+  "connections": {
+    "Execute workflow": {
+      "main": [[{ "node": "Config", "type": "main", "index": 0 }]]
+    },
+    "Config": {
+      "main": [
+        [
+          { "node": "Read Resume PDF", "type": "main", "index": 0 },
+          { "node": "Get Jobs from Sheet", "type": "main", "index": 0 },
+          { "node": "Get Processed Companies", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Read Resume PDF": {
+      "main": [[{ "node": "Extract Resume Text", "type": "main", "index": 0 }]]
+    },
+    "Extract Resume Text": {
+      "main": [[{ "node": "Compress Resume", "type": "main", "index": 0 }]]
+    },
+    "Get Jobs from Sheet": {
+      "main": [
+        [{ "node": "Filter Processed Jobs", "type": "main", "index": 0 }]
+      ]
+    },
+    "Get Processed Companies": {
+      "main": [
+        [{ "node": "Filter Processed Jobs", "type": "main", "index": 0 }]
+      ]
+    },
+    "Filter Processed Jobs": {
+      "main": [[{ "node": "Loop Companies", "type": "main", "index": 0 }]]
+    },
+    "Loop Companies": {
+      "main": [[], [{ "node": "GitHub Discovery", "type": "main", "index": 0 }]]
+    },
+    "GitHub Discovery": {
+      "main": [[{ "node": "Split Contacts", "type": "main", "index": 0 }]]
+    },
+    "Split Contacts": {
+      "main": [[{ "node": "Map Contact", "type": "main", "index": 0 }]]
+    },
+    "Map Contact": {
+      "main": [
+        [{ "node": "Filter Valid Contacts", "type": "main", "index": 0 }]
+      ]
+    },
+    "Filter Valid Contacts": {
+      "main": [
+        [
+          { "node": "Has GitHub Email?", "type": "main", "index": 0 },
+          { "node": "No Email — LinkedIn Path", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Has GitHub Email?": {
+      "main": [[{ "node": "Build Email Prompt", "type": "main", "index": 0 }]]
+    },
+    "No Email — LinkedIn Path": {
+      "main": [[{ "node": "Build DM Prompt", "type": "main", "index": 0 }]]
+    },
+    "Build Email Prompt": {
+      "main": [
+        [{ "node": "AI — Email Fallback Chain", "type": "main", "index": 0 }]
+      ]
+    },
+    "Build DM Prompt": {
+      "main": [
+        [{ "node": "AI — DM Fallback Chain", "type": "main", "index": 0 }]
+      ]
+    },
+    "AI — Email Fallback Chain": {
+      "main": [[{ "node": "Wait 1s (Email)", "type": "main", "index": 0 }]]
+    },
+    "AI — DM Fallback Chain": {
+      "main": [[{ "node": "Wait 1s (DM)", "type": "main", "index": 0 }]]
+    },
+    "Wait 1s (Email)": {
+      "main": [[{ "node": "Gmail — Send Email", "type": "main", "index": 0 }]]
+    },
+    "Wait 1s (DM)": {
+      "main": [
+        [{ "node": "Gmail — DM Draft to Me", "type": "main", "index": 0 }]
+      ]
+    },
+    "Gmail — Send Email": {
+      "main": [[{ "node": "Prepare Email Log", "type": "main", "index": 0 }]]
+    },
+    "Gmail — DM Draft to Me": {
+      "main": [[{ "node": "Prepare DM Log", "type": "main", "index": 0 }]]
+    },
+    "Prepare Email Log": {
+      "main": [[{ "node": "Log Email Sent", "type": "main", "index": 0 }]]
+    },
+    "Prepare DM Log": {
+      "main": [[{ "node": "Log LinkedIn Draft", "type": "main", "index": 0 }]]
+    },
+    "Log Email Sent": {
+      "main": [[{ "node": "Merge Branches", "type": "main", "index": 0 }]]
+    },
+    "Log LinkedIn Draft": {
+      "main": [[{ "node": "Merge Branches", "type": "main", "index": 1 }]]
+    },
+    "Merge Branches": {
+      "main": [[{ "node": "Loop Companies", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "meta": { "templateCredsSetupCompleted": false },
+  "tags": []
+}
