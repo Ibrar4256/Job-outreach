@@ -22,7 +22,14 @@ This isn't a demo notebook — it's a system designed to actually run unattended
 
 ## Tech Stack
 
-Python · FastAPI · n8n · Gemini API · Gmail API · Google Sheets API · Google Custom Search API · Docker
+| Category                       | Tools                                                     |
+| ------------------------------ | --------------------------------------------------------- |
+| **Backend / API**              | Python, FastAPI                                           |
+| **AI / LLM**                   | Gemini API (email drafting, personalization)              |
+| **Automation / Orchestration** | n8n (workflow engine, scheduling, dedup logic)            |
+| **Integrations**               | Gmail API, Google Sheets API, Google Custom Search API    |
+| **Infrastructure**             | Docker, Docker Compose                                    |
+| **Data / Discovery**           | Public search-index querying (no scraping of gated sites) |
 
 ## Safety Notes
 
